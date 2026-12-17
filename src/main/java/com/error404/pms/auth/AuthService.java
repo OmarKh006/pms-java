@@ -14,12 +14,17 @@ import com.error404.pms.user.dto.UserResponse;
 
 import lombok.RequiredArgsConstructor;
 
+import com.error404.pms.auth.dto.LoginRequest;
+import com.error404.pms.auth.dto.TokenResponse;
+import com.error404.pms.security.JwtService;
+
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
 
     @Transactional
     public UserResponse signup(SignupRequest request) {
@@ -37,5 +42,18 @@ public class AuthService {
 
         User saved = userRepository.save(user);
         return new UserResponse(saved.getId(), saved.getName(), saved.getEmail(), saved.getRole());
+    }
+
+    @Transactional(readOnly = true)
+    public TokenResponse login(LoginRequest request) {
+        String email = request.email().trim().toLowerCase();
+
+        User user = userRepository.findByEmail(email)
+                .filter(u -> passwordEncoder.matches(request.password(), u.getPasswordHash()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
+
+        String token = jwtService.generateToken(user);
+        UserResponse userResponse = new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getRole());
+        return new TokenResponse(token, "Bearer", userResponse);
     }
 }
