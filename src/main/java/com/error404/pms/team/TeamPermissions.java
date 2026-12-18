@@ -36,4 +36,12 @@ public class TeamPermissions {
     public boolean canViewMembers(User user, Team team) {
         return isAdmin(user) || isLeadOf(user, team);
     }
+
+    public boolean canViewTasks(User user, Team team) {
+        return isLeadOf(user, team) || isMemberOf(user, team);
+    }
+
+    public boolean canManageTasks(User user, Team team) {
+        return isLeadOf(user, team);
+    }
 }

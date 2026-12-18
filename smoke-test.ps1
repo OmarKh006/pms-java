@@ -92,6 +92,7 @@ $saraId = $r.Json.id
 $r = Call POST "/api/auth/signup" @{ name = "Omar"; email = $omarEmail; password = $pw };  Expect "Signup Omar" $r 201
 $omarId = $r.Json.id
 $r = Call POST "/api/auth/signup" @{ name = "Lina"; email = $linaEmail; password = $pw };  Expect "Signup Lina" $r 201
+$linaId = $r.Json.id
 $r = Call POST "/api/auth/signup" @{ name = "Zed";  email = $zedEmail;  password = $pw };  Expect "Signup Zed (stays outside every team)" $r 201
 
 $r = Call POST "/api/auth/signup" @{ name = "Sara"; email = $saraEmail; password = $pw }
@@ -286,3 +287,126 @@ if ($script:failed -eq 0) {
     Write-Host "$($script:failed) of $total CHECKS FAILED" -ForegroundColor Red
     exit 1
 }
+
+# ================= 6. Tasks =================
+Write-Host "`n== 6. Tasks (team A: Omar is lead; team B: Admin is lead) ==" -ForegroundColor Cyan
+
+$inv = [cultureinfo]::InvariantCulture
+$deadline = (Get-Date).AddDays(7).ToString("yyyy-MM-dd'T'HH:mm:ss", $inv)
+
+# ---- create ----
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Design login page"; description = "First draft"; assigneeId = $saraId; deadline = $deadline; priority = "HIGH" } $omarToken
+Expect "Lead creates a task" $r 201
+Report "Status defaults to TODO" ($r.Json.status -eq "TODO")
+Report "Assignee is Sara" ($r.Json.assignee.email -eq $saraEmail.ToLower())
+Report "Priority is HIGH" ($r.Json.priority -eq "HIGH")
+Report "CreatedBy is the lead" ($r.Json.createdBy.email -eq $omarEmail.ToLower())
+$task1 = $r.Json.id
+
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Write README"; deadline = $deadline } $omarToken
+Expect "Lead creates a task with only title and deadline" $r 201
+Report "Priority defaults to MEDIUM" ($r.Json.priority -eq "MEDIUM")
+Report "No assignee" ($null -eq $r.Json.assignee)
+$task2 = $r.Json.id
+
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Nope"; deadline = $deadline } $linaToken
+Expect "A member cannot create a task" $r 403
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Nope"; deadline = $deadline } $saraToken
+Expect "The old lead (now a member) cannot create a task" $r 403
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Nope"; deadline = $deadline } $adminToken
+Expect "The Admin (not lead, not member) cannot create a task" $r 403
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Nope"; deadline = $deadline }
+Expect "Create a task without a token" $r 401
+$r = Call POST "/api/teams/999999/tasks" @{ title = "Nope"; deadline = $deadline } $omarToken
+Expect "Create a task in an unknown team" $r 404
+
+$r = Call POST "/api/teams/$teamAId/tasks" @{ deadline = $deadline } $omarToken
+Expect "Create without a title" $r 400
+Report "Validation error names the title field" ($null -ne $r.Json.fieldErrors.title)
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "No deadline" } $omarToken
+Expect "Create without a deadline" $r 400
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Bad priority"; deadline = $deadline; priority = "URGENT" } $omarToken
+Expect "Create with an invalid priority" $r 400
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Outsider assignee"; deadline = $deadline; assigneeId = $adminId } $omarToken
+Expect "Assignee who is not a team member" $r 400
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Ghost assignee"; deadline = $deadline; assigneeId = 999999 } $omarToken
+Expect "Assignee who does not exist" $r 400
+
+# ---- list and view ----
+$r = Call GET "/api/teams/$teamAId/tasks" $null $omarToken
+Expect "Lead lists the tasks" $r 200
+Report "Team A has exactly two tasks" (@($r.Json).Count -eq 2)
+$r = Call GET "/api/teams/$teamAId/tasks" $null $linaToken
+Expect "A member lists the tasks" $r 200
+$r = Call GET "/api/teams/$teamAId/tasks" $null $saraToken
+Expect "The assignee lists the tasks" $r 200
+$r = Call GET "/api/teams/$teamAId/tasks" $null $adminToken
+Expect "The Admin (not lead, not member) cannot list the tasks" $r 403
+$r = Call GET "/api/teams/$teamAId/tasks"
+Expect "List tasks without a token" $r 401
+$r = Call GET "/api/teams/999999/tasks" $null $omarToken
+Expect "List tasks of an unknown team" $r 404
+
+$r = Call GET "/api/tasks/$task1" $null $linaToken
+Expect "A member views one task" $r 200
+$r = Call GET "/api/tasks/$task1" $null $adminToken
+Expect "The Admin (not lead, not member) cannot view a task" $r 403
+$r = Call GET "/api/tasks/999999" $null $omarToken
+Expect "View an unknown task" $r 404
+
+# ---- edit ----
+$r = Call PUT "/api/tasks/$task1" @{ title = "Design login page v2"; description = "Final"; assigneeId = $linaId; deadline = $deadline; priority = "LOW" } $omarToken
+Expect "Lead edits and reassigns a task" $r 200
+Report "Title changed" ($r.Json.title -eq "Design login page v2")
+Report "Assignee is now Lina" ($r.Json.assignee.email -eq $linaEmail.ToLower())
+Report "Priority changed to LOW" ($r.Json.priority -eq "LOW")
+Report "Status is untouched" ($r.Json.status -eq "TODO")
+
+$r = Call PUT "/api/tasks/$task1" @{ title = "Design login page v2"; deadline = $deadline } $omarToken
+Expect "Lead edits again without an assignee" $r 200
+Report "Assignee is cleared" ($null -eq $r.Json.assignee)
+Report "Priority is kept when not sent" ($r.Json.priority -eq "LOW")
+
+$r = Call PUT "/api/tasks/$task1" @{ title = "Hacked"; deadline = $deadline } $saraToken
+Expect "A member cannot edit a task" $r 403
+$r = Call PUT "/api/tasks/$task1" @{ title = "Hacked"; deadline = $deadline } $adminToken
+Expect "The Admin (not lead, not member) cannot edit a task" $r 403
+$r = Call PUT "/api/tasks/$task1" @{ title = "Edit"; deadline = $deadline; assigneeId = $adminId } $omarToken
+Expect "Edit with an assignee who is not a member" $r 400
+$r = Call PUT "/api/tasks/$task1" @{ title = ""; deadline = $deadline } $omarToken
+Expect "Edit with an empty title" $r 400
+$r = Call PUT "/api/tasks/999999" @{ title = "Edit"; deadline = $deadline } $omarToken
+Expect "Edit an unknown task" $r 404
+$r = Call GET "/api/tasks/$task1" $null $linaToken
+Report "Failed edits changed nothing" ($r.Json.title -eq "Design login page v2")
+
+# ---- delete ----
+$r = Call DELETE "/api/tasks/$task2" $null $linaToken
+Expect "A member cannot delete a task" $r 403
+$r = Call DELETE "/api/tasks/$task2" $null $adminToken
+Expect "The Admin (not lead, not member) cannot delete a task" $r 403
+$r = Call DELETE "/api/tasks/$task2" $null $omarToken
+Expect "Lead deletes a task" $r 204
+$r = Call GET "/api/tasks/$task2" $null $omarToken
+Expect "The deleted task is gone" $r 404
+$r = Call DELETE "/api/tasks/$task2" $null $omarToken
+Expect "Delete the same task again" $r 404
+$r = Call GET "/api/teams/$teamAId/tasks" $null $omarToken
+Report "Team A is back to one task" (@($r.Json).Count -eq 1)
+
+# ---- the Admin as lead of team B ----
+$r = Call POST "/api/teams/$teamBId/tasks" @{ title = "Prepare demo"; deadline = $deadline; assigneeId = $linaId } $adminToken
+Expect "Admin (as lead of team B) creates a task" $r 201
+$taskB = $r.Json.id
+$r = Call GET "/api/teams/$teamBId/tasks" $null $adminToken
+Expect "Admin (as lead of team B) lists tasks" $r 200
+$r = Call GET "/api/teams/$teamBId/tasks" $null $linaToken
+Expect "Lina (member of team B) lists tasks" $r 200
+$r = Call POST "/api/teams/$teamBId/tasks" @{ title = "Nope"; deadline = $deadline } $linaToken
+Expect "Lina (member of team B) cannot create a task" $r 403
+$r = Call GET "/api/teams/$teamBId/tasks" $null $saraToken
+Expect "Sara (not in team B) cannot list its tasks" $r 403
+$r = Call GET "/api/tasks/$taskB" $null $saraToken
+Expect "Sara (not in team B) cannot view its task" $r 403
+$r = Call PUT "/api/tasks/$taskB" @{ title = "Hacked"; deadline = $deadline } $omarToken
+Expect "Omar (lead of team A) cannot edit a team B task" $r 403
