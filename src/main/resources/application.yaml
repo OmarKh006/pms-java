@@ -34,3 +34,6 @@ app:
     name: ${ADMIN_NAME:Admin}
     email: ${ADMIN_EMAIL:admin@pms.com}
     password: ${ADMIN_PASSWORD}
+
+cors:
+  allowed-origin: ${CORS_ORIGIN:http://localhost:5173}

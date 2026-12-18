@@ -13,7 +13,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PatchMapping;
 
+import com.error404.pms.task.dto.StatusRequest;
 import com.error404.pms.task.dto.TaskRequest;
 import com.error404.pms.task.dto.TaskResponse;
 import com.error404.pms.user.User;
@@ -57,5 +59,12 @@ public class TaskController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id, @AuthenticationPrincipal User user) {
         taskService.delete(id, user);
+    }
+
+    @PatchMapping("/tasks/{id}/status")
+    public TaskResponse updateStatus(@PathVariable Long id,
+                                     @Valid @RequestBody StatusRequest request,
+                                     @AuthenticationPrincipal User user) {
+        return taskService.updateStatus(id, request, user);
     }
 }

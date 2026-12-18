@@ -278,16 +278,6 @@ Report "The Admin is flagged as lead in team B" ($adminRow.lead -eq $true)
 $r = Call GET "/api/teams/$teamBId" $null $saraToken
 Expect "Sara (not in team B) cannot open team B" $r 403
 
-# ================= Summary =================
-Write-Host ""
-$total = $script:passed + $script:failed
-if ($script:failed -eq 0) {
-    Write-Host "ALL $total CHECKS PASSED" -ForegroundColor Green
-} else {
-    Write-Host "$($script:failed) of $total CHECKS FAILED" -ForegroundColor Red
-    exit 1
-}
-
 # ================= 6. Tasks =================
 Write-Host "`n== 6. Tasks (team A: Omar is lead; team B: Admin is lead) ==" -ForegroundColor Cyan
 
@@ -410,3 +400,96 @@ $r = Call GET "/api/tasks/$taskB" $null $saraToken
 Expect "Sara (not in team B) cannot view its task" $r 403
 $r = Call PUT "/api/tasks/$taskB" @{ title = "Hacked"; deadline = $deadline } $omarToken
 Expect "Omar (lead of team A) cannot edit a team B task" $r 403
+
+# ================= 7. Moving tasks (drag-and-drop) =================
+Write-Host "`n== 7. Moving tasks (team A: Omar is lead; team B: Admin is lead) ==" -ForegroundColor Cyan
+
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Sara task"; deadline = $deadline; assigneeId = $saraId } $omarToken
+$taskS = $r.Json.id
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Lina task"; deadline = $deadline; assigneeId = $linaId } $omarToken
+$taskL = $r.Json.id
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Unassigned task"; deadline = $deadline } $omarToken
+$taskN = $r.Json.id
+
+# ---- allowed moves ----
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "IN_PROGRESS" } $omarToken
+Expect "Lead moves Sara's task" $r 200
+Report "Status is IN_PROGRESS" ($r.Json.status -eq "IN_PROGRESS")
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "IN_REVIEW" } $saraToken
+Expect "Assignee moves her own task" $r 200
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "DONE" } $saraToken
+Expect "Assignee moves her task to DONE" $r 200
+$r = Call GET "/api/tasks/$taskS" $null $linaToken
+Report "The new status persisted" ($r.Json.status -eq "DONE")
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "TODO" } $saraToken
+Expect "Assignee moves her task back to TODO" $r 200
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "TODO" } $saraToken
+Expect "Moving to the same status is accepted" $r 200
+$r = Call PATCH "/api/tasks/$taskN/status" @{ status = "IN_PROGRESS" } $omarToken
+Expect "Lead moves an unassigned task" $r 200
+
+# ---- rejected moves ----
+$r = Call PATCH "/api/tasks/$taskL/status" @{ status = "DONE" } $saraToken
+Expect "A member cannot move someone else's task" $r 403
+$r = Call PATCH "/api/tasks/$taskN/status" @{ status = "DONE" } $linaToken
+Expect "A member cannot move an unassigned task" $r 403
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "DONE" } $zedToken
+Expect "A member with no tasks cannot move Sara's task" $r 403
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "DONE" } $adminToken
+Expect "The Admin (not lead, not member) cannot move a task" $r 403
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "DONE" }
+Expect "Move without a token" $r 401
+$r = Call PATCH "/api/tasks/999999/status" @{ status = "DONE" } $omarToken
+Expect "Move an unknown task" $r 404
+$r = Call PATCH "/api/tasks/$taskS/status" @{ status = "FINISHED" } $omarToken
+Expect "Move to an invalid status" $r 400
+$r = Call PATCH "/api/tasks/$taskS/status" @{} $omarToken
+Expect "Move without a status" $r 400
+$r = Call PATCH "/api/tasks/$taskS/status" "{bad json" $omarToken
+Expect "Move with malformed JSON" $r 400
+$r = Call GET "/api/tasks/$taskL" $null $omarToken
+Report "Rejected moves changed nothing" ($r.Json.status -eq "TODO")
+
+# ---- editing does not undo a move ----
+$r = Call PATCH "/api/tasks/$taskL/status" @{ status = "IN_REVIEW" } $linaToken
+Expect "Lina moves her task to IN_REVIEW" $r 200
+$r = Call PUT "/api/tasks/$taskL" @{ title = "Lina task renamed"; deadline = $deadline; assigneeId = $linaId } $omarToken
+Expect "Lead edits the moved task" $r 200
+Report "Editing a task keeps its status" ($r.Json.status -eq "IN_REVIEW")
+
+# ---- team B: the Admin is lead, Lina is the assignee ----
+$r = Call PATCH "/api/tasks/$taskB/status" @{ status = "IN_PROGRESS" } $adminToken
+Expect "Admin (as lead of team B) moves a task" $r 200
+$r = Call PATCH "/api/tasks/$taskB/status" @{ status = "IN_REVIEW" } $linaToken
+Expect "Lina (assignee in team B) moves her task" $r 200
+$r = Call PATCH "/api/tasks/$taskB/status" @{ status = "DONE" } $omarToken
+Expect "Omar (lead of team A) cannot move a team B task" $r 403
+$r = Call PATCH "/api/tasks/$taskB/status" @{ status = "DONE" } $saraToken
+Expect "Sara (not in team B) cannot move a team B task" $r 403
+
+# ---- an Admin who is only a member of team A ----
+$r = Call POST "/api/teams/$teamAId/members" @{ email = $AdminEmail } $adminToken
+Expect "Admin adds himself as a plain member of team A" $r 201
+$r = Call GET "/api/teams/$teamAId/tasks" $null $adminToken
+Expect "Admin (member of team A) can now list the tasks" $r 200
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Nope"; deadline = $deadline } $adminToken
+Expect "Admin (member, not lead) still cannot create tasks" $r 403
+$r = Call POST "/api/teams/$teamAId/tasks" @{ title = "Admin task"; deadline = $deadline; assigneeId = $adminId } $omarToken
+Expect "Lead assigns a task to the Admin" $r 201
+$taskAdm = $r.Json.id
+$r = Call PATCH "/api/tasks/$taskAdm/status" @{ status = "IN_PROGRESS" } $adminToken
+Expect "Admin moves a task assigned to him" $r 200
+$r = Call PATCH "/api/tasks/$taskN/status" @{ status = "DONE" } $adminToken
+Expect "Admin (member) cannot move other people's tasks" $r 403
+$r = Call DELETE "/api/tasks/$taskN" $null $adminToken
+Expect "Admin (member) cannot delete tasks" $r 403
+
+# ================= Summary =================
+Write-Host ""
+$total = $script:passed + $script:failed
+if ($script:failed -eq 0) {
+    Write-Host "ALL $total CHECKS PASSED" -ForegroundColor Green
+} else {
+    Write-Host "$($script:failed) of $total CHECKS FAILED" -ForegroundColor Red
+    exit 1
+}

@@ -17,6 +17,7 @@ import com.error404.pms.team.TeamRepository;
 import com.error404.pms.user.User;
 import com.error404.pms.user.UserRepository;
 import com.error404.pms.user.dto.UserResponse;
+import com.error404.pms.task.dto.StatusRequest;
 
 import lombok.RequiredArgsConstructor;
 
@@ -75,6 +76,18 @@ public class TaskService {
         Task task = getTaskOrThrow(taskId);
         requireManage(currentUser, task.getTeam());
         taskRepository.delete(task);
+    }
+
+    @Transactional
+    public TaskResponse updateStatus(Long taskId, StatusRequest request, User currentUser) {
+        Task task = getTaskOrThrow(taskId);
+
+        if (!canMove(currentUser, task)) {
+            throw new ForbiddenException("Only the team lead or the assignee can move this task");
+        }
+
+        task.setStatus(request.status());
+        return toResponse(task);
     }
 
     private void applyFields(Task task, TaskRequest request, Team team) {
@@ -142,5 +155,13 @@ public class TaskService {
     private UserResponse toUserResponse(User user) {
         return user == null ? null
                 : new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getRole());
+    }
+
+    private boolean canMove(User user, Task task) {
+        if (permissions.isLeadOf(user, task.getTeam())) {
+            return true;
+        }
+        User assignee = task.getAssignee();
+        return assignee != null && assignee.getId().equals(user.getId());
     }
 }
