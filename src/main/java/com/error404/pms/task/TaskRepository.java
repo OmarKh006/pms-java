@@ -8,8 +8,6 @@ import org.springframework.data.repository.query.Param;
 
 public interface TaskRepository extends JpaRepository<Task, Long> {
 
-    List<Task> findByTeamId(Long teamId);
-
     @Query("""
            select t from Task t
            left join fetch t.assignee

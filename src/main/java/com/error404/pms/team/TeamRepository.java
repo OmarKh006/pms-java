@@ -9,8 +9,6 @@ import org.springframework.data.repository.query.Param;
 
 public interface TeamRepository extends JpaRepository<Team, Long> {
 
-    Optional<Team> findByName(String name);
-
     boolean existsByName(String name);
 
     @Query("select t from Team t left join fetch t.lead order by t.name")

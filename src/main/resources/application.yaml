@@ -6,25 +6,8 @@ spring:
     name: pms
   config:
     import: optional:file:.env[.properties]
-
-  datasource:
-    url: jdbc:h2:mem:pms;DB_CLOSE_DELAY=-1
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
-
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
-
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
-    show-sql: true
-    properties:
-      hibernate:
-        format_sql: true
+  profiles:
+    default: dev
 
 app:
   jwt:
@@ -34,6 +17,5 @@ app:
     name: ${ADMIN_NAME:Admin}
     email: ${ADMIN_EMAIL:admin@pms.com}
     password: ${ADMIN_PASSWORD}
-
-cors:
-  allowed-origin: ${CORS_ORIGIN:http://localhost:5173}
+  cors:
+    allowed-origin: ${CORS_ORIGIN:http://localhost:5173}

@@ -10,10 +10,6 @@ public interface TeamMemberRepository extends JpaRepository<TeamMember, TeamMemb
 
     boolean existsByTeamIdAndUserId(Long teamId, Long userId);
 
-    List<TeamMember> findByTeamId(Long teamId);
-
-    List<TeamMember> findByUserId(Long userId);
-
     @Query("select tm from TeamMember tm join fetch tm.user u where tm.team.id = :teamId order by u.name")
     List<TeamMember> findByTeamIdWithUser(@Param("teamId") Long teamId);
 }
