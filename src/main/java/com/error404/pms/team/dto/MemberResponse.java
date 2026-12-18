@@ -1,0 +1,5 @@
+package com.error404.pms.team.dto;
+
+import java.time.LocalDateTime;
+
+public record MemberResponse(Long userId, String name, String email, LocalDateTime joinedAt, boolean lead) {}

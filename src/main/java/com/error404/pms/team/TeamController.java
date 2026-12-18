@@ -22,6 +22,9 @@ import com.error404.pms.user.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+import com.error404.pms.team.dto.AddMemberRequest;
+import com.error404.pms.team.dto.MemberResponse;
+
 @RestController
 @RequestMapping("/api/teams")
 @RequiredArgsConstructor
@@ -56,5 +59,18 @@ public class TeamController {
     @PreAuthorize("hasRole('ADMIN')")
     public TeamResponse assignLead(@PathVariable Long id, @Valid @RequestBody AssignLeadRequest request) {
         return teamService.assignLead(id, request.userId());
+    }
+
+    @PostMapping("/{id}/members")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MemberResponse addMember(@PathVariable Long id,
+                                    @Valid @RequestBody AddMemberRequest request,
+                                    @AuthenticationPrincipal User user) {
+        return teamService.addMember(id, request.email(), user);
+    }
+
+    @GetMapping("/{id}/members")
+    public List<MemberResponse> members(@PathVariable Long id, @AuthenticationPrincipal User user) {
+        return teamService.listMembers(id, user);
     }
 }

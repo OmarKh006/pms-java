@@ -2,11 +2,13 @@ package com.error404.pms.team;
 
 import java.util.List;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
+import com.error404.pms.common.exception.ConflictException;
+import com.error404.pms.common.exception.ForbiddenException;
+import com.error404.pms.common.exception.NotFoundException;
+import com.error404.pms.team.dto.MemberResponse;
 import com.error404.pms.team.dto.TeamRequest;
 import com.error404.pms.team.dto.TeamResponse;
 import com.error404.pms.user.User;
@@ -29,7 +31,7 @@ public class TeamService {
         String name = request.name().trim();
 
         if (teamRepository.existsByName(name)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Team name already exists");
+            throw new ConflictException("Team name already exists");
         }
 
         Team team = new Team();
@@ -52,7 +54,7 @@ public class TeamService {
         Team team = getOrThrow(teamId);
 
         if (!permissions.canViewTeam(currentUser, team)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not belong to this team");
+            throw new ForbiddenException("You do not belong to this team");
         }
         return toResponse(team);
     }
@@ -61,27 +63,58 @@ public class TeamService {
     public TeamResponse assignLead(Long teamId, Long userId) {
         Team team = getOrThrow(teamId);
         User newLead = userRepository.findById(userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+                .orElseThrow(() -> new NotFoundException("User not found"));
 
         team.setLead(newLead);
-        addMemberIfAbsent(team, newLead);
+
+        if (!teamMemberRepository.existsByTeamIdAndUserId(team.getId(), newLead.getId())) {
+            saveMember(team, newLead);
+        }
         return toResponse(team);
     }
 
-    private void addMemberIfAbsent(Team team, User user) {
-        if (teamMemberRepository.existsByTeamIdAndUserId(team.getId(), user.getId())) {
-            return;
+    @Transactional
+    public MemberResponse addMember(Long teamId, String email, User currentUser) {
+        Team team = getOrThrow(teamId);
+
+        if (!permissions.canAddMembers(currentUser, team)) {
+            throw new ForbiddenException("Only an Admin or the team lead can add members");
         }
+
+        User user = userRepository.findByEmail(email.trim().toLowerCase())
+                .orElseThrow(() -> new NotFoundException("No user with this email"));
+
+        if (teamMemberRepository.existsByTeamIdAndUserId(team.getId(), user.getId())) {
+            throw new ConflictException("User is already a member of this team");
+        }
+
+        return toMemberResponse(saveMember(team, user), team);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MemberResponse> listMembers(Long teamId, User currentUser) {
+        Team team = getOrThrow(teamId);
+
+        if (!permissions.canViewMembers(currentUser, team)) {
+            throw new ForbiddenException("Only an Admin or the team lead can see the member list");
+        }
+
+        return teamMemberRepository.findByTeamIdWithUser(team.getId()).stream()
+                .map(member -> toMemberResponse(member, team))
+                .toList();
+    }
+
+    private TeamMember saveMember(Team team, User user) {
         TeamMember member = new TeamMember();
         member.setId(new TeamMemberId(team.getId(), user.getId()));
         member.setTeam(team);
         member.setUser(user);
-        teamMemberRepository.save(member);
+        return teamMemberRepository.save(member);
     }
 
     private Team getOrThrow(Long teamId) {
         return teamRepository.findById(teamId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team not found"));
+                .orElseThrow(() -> new NotFoundException("Team not found"));
     }
 
     private TeamResponse toResponse(Team team) {
@@ -89,5 +122,11 @@ public class TeamService {
         UserResponse leadResponse = (lead == null) ? null
                 : new UserResponse(lead.getId(), lead.getName(), lead.getEmail(), lead.getRole());
         return new TeamResponse(team.getId(), team.getName(), leadResponse);
+    }
+
+    private MemberResponse toMemberResponse(TeamMember member, Team team) {
+        User user = member.getUser();
+        return new MemberResponse(user.getId(), user.getName(), user.getEmail(),
+                member.getJoinedAt(), permissions.isLeadOf(user, team));
     }
 }

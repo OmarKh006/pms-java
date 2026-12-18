@@ -25,12 +25,15 @@ public class TeamPermissions {
         return teamMemberRepository.existsByTeamIdAndUserId(team.getId(), user.getId());
     }
 
-    // Admin or the team's lead
     public boolean canAddMembers(User user, Team team) {
         return isAdmin(user) || isLeadOf(user, team);
     }
-    
+
     public boolean canViewTeam(User user, Team team) {
         return isAdmin(user) || isLeadOf(user, team) || isMemberOf(user, team);
+    }
+
+    public boolean canViewMembers(User user, Team team) {
+        return isAdmin(user) || isLeadOf(user, team);
     }
 }
